@@ -1,0 +1,42 @@
+# Virtual environment
+.venv/
+venv/
+
+# Python caches
+__pycache__/
+*.py[cod]
+*.pyc
+*$py.class
+
+# Databases & local backups (NEVER commit)
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+_backups/
+
+# Logs, reports & temporary files
+server.log
+*.log
+diagnostic_report.json
+*.tmp
+.tmp_*
+*.bak
+*.swp
+*.swo
+~$*
+Thumbs.db
+desktop.ini
+.DS_Store
+
+# Google Drive OAuth credentials & tokens (NEVER commit)
+credentials.json
+token_drive.json
+token*.json
+
+# IDE
+.vscode/
+.idea/
+
+# Note: docs/ (static read-only PWA & covers for GitHub Pages) IS intentionally tracked.

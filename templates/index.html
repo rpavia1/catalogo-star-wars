@@ -1,0 +1,1360 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Catálogo Star Wars Canon</title>
+  <link rel="icon" href="/static/holocron.ico" type="image/x-icon" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700&family=Rajdhani:wght@600;700&display=swap" />
+  <link rel="stylesheet" href="/static/style.css?v=12" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" class="holocron-logo">
+            <polygon points="18,3 31,10.5 31,25.5 18,33 5,25.5 5,10.5" stroke="#E5B822" stroke-width="1.8" fill="rgba(56,189,248,0.08)" />
+            <polygon points="18,9.5 25.5,13.8 25.5,22.2 18,26.5 10.5,22.2 10.5,13.8" stroke="#E5B822" stroke-width="1.15" stroke-opacity="0.8" fill="rgba(56,189,248,0.12)" />
+            <path d="M18 3V18M18 18L31 25.5M18 18L5 25.5" stroke="#38BDF8" stroke-width="1.2" stroke-opacity="0.85" />
+            <circle cx="18" cy="18" r="2.7" fill="#38BDF8" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Catálogo Star Wars Canon</h1>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <div class="header-actions">
+          <button type="button" class="btn-tool btn-tool-accent" id="btn-open-enrich-modal" title="Obtener portadas, autores y URLs desde Wookieepedia (EN) por lotes">
+            Enriquecer Wookieepedia
+          </button>
+          <button type="button" class="btn-tool btn-tool-holo" id="btn-open-drive-sync" title="Obtener drive_file_id de Google Drive (solo lectura, sin descargar archivos) para la PWA de tablet">
+            Sincronizar IDs de Drive
+          </button>
+          <button type="button" class="btn-tool btn-tool-publish" id="btn-open-github-publish" title="Fusionar lecturas de la tablet, exportar docs/ y publicar en GitHub Pages en 1 clic">
+            Publicar para Tablet (GitHub)
+          </button>
+          <button type="button" class="btn-tool" id="btn-open-series-modal" title="Editar nombre y enlace de Wookieepedia de una serie en bloque">
+            Editar serie
+          </button>
+          <button type="button" class="btn-tool" id="btn-reapply-dates" title="Reaplicar CreationTime (00:00:00) a todos los archivos desde SQLite">
+            Reaplicar fechas
+          </button>
+          <button type="button" class="btn-tool" id="btn-open-txt-cleanup" title="Revisar y limpiar antiguos archivos .txt vacíos en Canon/">
+            Limpiar .txt
+          </button>
+          <a href="/api/export/excel" class="btn-tool" id="btn-export-excel" title="Generar y descargar un nuevo archivo .xlsx desde SQLite (no modifica el índice histórico)">
+            Exportar Excel
+          </a>
+        </div>
+
+        <button
+          type="button"
+          class="path-pill"
+          id="btn-open-settings"
+          title="Ver o cambiar la carpeta de datos (config.json)"
+        >
+          <span class="status-dot" id="path-status-dot" aria-hidden="true"></span>
+          <span class="path-label">Ruta:</span>
+          <code class="path-value" id="header-data-root">Cargando…</code>
+          <span class="path-action">Cambiar</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Main Navigation Tabs -->
+    <nav class="nav-tabs" aria-label="Vistas principales">
+      <button type="button" class="nav-tab active" id="tab-btn-catalog" data-tab="catalog">
+        Catálogo
+      </button>
+      <button type="button" class="nav-tab" id="tab-btn-inbox" data-tab="inbox">
+        <span>Añadir nuevos materiales</span>
+        <span class="tab-badge" id="inbox-count-badge">0</span>
+      </button>
+      <button type="button" class="nav-tab" id="tab-btn-timeline" data-tab="timeline">
+        <span>Timeline Wookieepedia</span>
+        <span class="tab-badge" id="timeline-pending-badge">0</span>
+      </button>
+    </nav>
+
+    <!-- VIEW 1: CATALOG -->
+    <div id="view-catalog" class="tab-view">
+    <!-- Filters & Sorting Toolbar -->
+    <section class="toolbar" aria-label="Filtros y ordenación">
+      <div class="toolbar-row toolbar-main">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6" />
+            <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <input
+            type="search"
+            id="filter-search"
+            placeholder="Buscar por título, autor u orden… (pulsa /)"
+            autocomplete="off"
+            aria-label="Buscar por título, autor u orden"
+          />
+          <button type="button" class="clear-search hidden" id="btn-clear-search" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">&times;</button>
+        </div>
+
+        <div class="select-group">
+          <label class="sr-only" for="filter-era">Era</label>
+          <select id="filter-era" aria-label="Filtrar por Era">
+            <option value="">Todas las eras</option>
+          </select>
+
+          <label class="sr-only" for="filter-type">Tipo</label>
+          <select id="filter-type" aria-label="Filtrar por Tipo de material">
+            <option value="">Todos los tipos</option>
+          </select>
+
+          <label class="sr-only" for="filter-source">Serie</label>
+          <select id="filter-source" aria-label="Filtrar por Serie">
+            <option value="">Todas las series</option>
+          </select>
+
+          <label class="sr-only" for="filter-read-status">Estado de lectura</label>
+          <select id="filter-read-status" aria-label="Filtrar por estado Leído / Visto">
+            <option value="all">Lectura: Todos</option>
+            <option value="read">Leídos / Vistos</option>
+            <option value="unread">Pendientes</option>
+          </select>
+
+          <label class="sr-only" for="filter-sort">Ordenar por</label>
+          <select id="filter-sort" aria-label="Ordenar resultados">
+            <option value="chronology">Orden: Cronología interna (Timeline)</option>
+            <option value="pub_date_asc">Orden: Publicación (más antigua)</option>
+            <option value="pub_date_desc">Orden: Publicación (más reciente)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toolbar-row toolbar-secondary">
+        <div class="toggles-group">
+          <label class="toggle-chip" for="toggle-inaccessible">
+            <input type="checkbox" id="toggle-inaccessible" />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>Mostrar no accesibles <span class="chip-count" id="count-inaccessible">0</span></span>
+          </label>
+
+          <label class="toggle-chip" for="toggle-missing-date">
+            <input type="checkbox" id="toggle-missing-date" />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>Sin fecha exacta <span class="chip-count" id="count-missing-date">0</span></span>
+          </label>
+
+          <label class="toggle-chip" for="toggle-thumbs" id="toggle-thumbs-wrap">
+            <input type="checkbox" id="toggle-thumbs" checked />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>Miniaturas</span>
+          </label>
+
+          <button type="button" class="btn-ghost hidden" id="btn-reset-filters">
+            Limpiar filtros
+          </button>
+        </div>
+
+        <div class="results-meta">
+          <div class="view-switcher" role="group" aria-label="Modo de visualización">
+            <button type="button" class="view-btn active" id="btn-view-table" data-view="table" title="Vista Tabla">
+              Tabla
+            </button>
+            <button type="button" class="view-btn" id="btn-view-grid" data-view="grid" title="Vista Cuadrícula con portadas">
+              Cuadrícula
+            </button>
+          </div>
+          <span id="results-counter">0 registros</span>
+          <label class="pagesize-wrap" for="select-page-size">
+            <span>Ver</span>
+            <select id="select-page-size" aria-label="Registros por página">
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="250">250</option>
+              <option value="500">500</option>
+            </select>
+          </label>
+        </div>
+      </div>
+
+      <!-- Selection bar (shown when items are selected for batch enrichment) -->
+      <div class="selection-bar hidden" id="selection-bar">
+        <span id="selection-count-label">0 seleccionados</span>
+        <div class="selection-bar-actions">
+          <button type="button" class="btn-primary btn-sm" id="btn-enrich-selected">
+            Enriquecer selección (Wookieepedia EN)
+          </button>
+          <button type="button" class="btn-ghost" id="btn-select-page">Seleccionar página</button>
+          <button type="button" class="btn-ghost" id="btn-clear-selection">Limpiar selección</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Catalog Container (Table + Grid Views) -->
+    <main class="table-card">
+      <div class="table-wrap" id="table-view-wrap">
+        <table class="catalog-table">
+          <thead>
+            <tr>
+              <th class="col-select">
+                <input type="checkbox" id="select-all-page" title="Seleccionar todos en esta página" aria-label="Seleccionar todos en esta página" />
+              </th>
+              <th class="col-order">Orden</th>
+              <th class="col-year">Año</th>
+              <th class="col-title">Título / Autor</th>
+              <th class="col-source">Serie</th>
+              <th class="col-type">Tipo</th>
+              <th class="col-era">Era</th>
+              <th class="col-pubdate">Publicación</th>
+              <th class="col-actions">Acciones</th>
+            </tr>
+          </thead>
+          <tbody id="catalog-tbody">
+            <tr>
+              <td colspan="9" class="empty-cell">Cargando registros…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-wrap hidden" id="grid-view-wrap">
+        <div class="catalog-grid" id="catalog-grid"></div>
+      </div>
+
+      <!-- Pagination -->
+      <footer class="pagination-bar" id="pagination-bar">
+        <div class="pagination-info" id="pagination-info">—</div>
+        <div class="pagination-controls">
+          <button type="button" class="btn-page" id="btn-first-page" title="Primera página">&laquo;</button>
+          <button type="button" class="btn-page" id="btn-prev-page">Anterior</button>
+          <span class="page-indicator" id="page-indicator">1 / 1</span>
+          <button type="button" class="btn-page" id="btn-next-page">Siguiente</button>
+          <button type="button" class="btn-page" id="btn-last-page" title="Última página">&raquo;</button>
+        </div>
+      </footer>
+    </main>
+    </div>
+
+    <!-- VIEW 2: INBOX (`Canon\Entrada`) -->
+    <section id="view-inbox" class="tab-view hidden" aria-label="Bandeja de entrada de nuevos materiales">
+      <div class="inbox-topbar">
+        <div class="inbox-topbar-info">
+          <h2>Bandeja de entrada (<code>Canon\Entrada</code>)</h2>
+          <p class="subtitle">
+            Carpeta vigilada: <code id="inbox-path-display">Cargando…</code>
+          </p>
+        </div>
+        <div class="inbox-topbar-actions">
+          <button type="button" class="btn-tool" id="btn-inbox-open-folder">
+            Abrir carpeta Entrada
+          </button>
+          <button type="button" class="btn-primary" id="btn-inbox-refresh">
+            Refrescar lista
+          </button>
+        </div>
+      </div>
+
+      <!-- Pending files list -->
+      <div class="inbox-card">
+        <div class="inbox-card-head">
+          <h3>Archivos pendientes de catalogar</h3>
+          <span class="section-note" id="inbox-files-summary">0 archivos</span>
+        </div>
+        <div class="inbox-file-list" id="inbox-file-list">
+          <div class="inbox-empty">Cargando bandeja de entrada…</div>
+        </div>
+      </div>
+
+      <!-- Ingest Form (shown when a file is selected) -->
+      <form id="inbox-ingest-form" class="inbox-card hidden">
+        <div class="inbox-card-head">
+          <div>
+            <h3>Catalogar archivo seleccionado</h3>
+            <p class="section-note" id="inbox-selected-file-label">—</p>
+          </div>
+          <button type="button" class="btn-ghost" id="btn-inbox-cancel-select">Cancelar selección</button>
+        </div>
+
+        <div class="inbox-form-body">
+          <!-- Title -->
+          <div class="form-field">
+            <label for="inbox-title">Título definitivo</label>
+            <input type="text" id="inbox-title" required autocomplete="off" placeholder="Ej. Star Wars: The High Republic - Light of the Jedi" />
+          </div>
+
+          <!-- Filename preview -->
+          <div class="filename-preview-box">
+            <span class="preview-label">Nombre resultante en disco</span>
+            <code id="inbox-filename-preview">—</code>
+          </div>
+
+          <!-- Series (predictive autocomplete) + Wookieepedia URL -->
+          <div class="inbox-grid-2">
+            <div class="form-field autocomplete-wrap">
+              <label for="inbox-source">Serie</label>
+              <input
+                type="text"
+                id="inbox-source"
+                autocomplete="off"
+                placeholder="Escribe para buscar o crear serie…"
+              />
+              <div class="autocomplete-dropdown hidden" id="inbox-source-dropdown" role="listbox"></div>
+            </div>
+
+            <div class="form-field">
+              <div class="label-with-link">
+                <label for="inbox-url">Enlace de Wookieepedia</label>
+                <a id="inbox-url-preview" class="label-ext-link hidden" href="#" target="_blank" rel="noopener noreferrer">Abrir enlace ↗</a>
+              </div>
+              <input
+                type="url"
+                id="inbox-url"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="https://starwars.fandom.com/wiki/..."
+              />
+              <span class="field-hint hidden" id="inbox-url-autofill-hint">Enlace precargado automáticamente de la serie existente.</span>
+            </div>
+          </div>
+
+          <!-- Type + Era -->
+          <div class="inbox-grid-2">
+            <div class="form-field">
+              <label for="inbox-type">Tipo de material</label>
+              <select id="inbox-type" required>
+                <option value="">Selecciona un tipo…</option>
+                <option value="Comic">Comic</option>
+                <option value="Novel">Novel</option>
+                <option value="Junior Novel">Junior Novel</option>
+                <option value="Audiobook">Audiobook</option>
+                <option value="Short Story">Short Story</option>
+                <option value="Film">Film</option>
+                <option value="Television">Television</option>
+                <option value="Videogame">Videogame</option>
+              </select>
+            </div>
+
+            <div class="form-field">
+              <label for="inbox-era">Era</label>
+              <select id="inbox-era" required>
+                <option value="">Selecciona una Era…</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Publication Date + Chronological Year -->
+          <div class="inbox-grid-2">
+            <div class="form-field">
+              <label for="inbox-pubdate-picker">Fecha de publicación</label>
+              <div class="date-input-row">
+                <input type="date" id="inbox-pubdate-picker" aria-label="Calendario fecha de publicación" />
+                <input type="text" id="inbox-pubdate-text" placeholder="AAAA-MM-DD (o vacío / TBA)" autocomplete="off" spellcheck="false" />
+              </div>
+            </div>
+
+            <div class="form-field">
+              <label for="inbox-year-number">Año cronológico interno (<code>BBY</code> / <code>ABY</code>)</label>
+              <div class="year-input-row">
+                <input type="number" id="inbox-year-number" min="0" step="1" placeholder="Ej. 396" />
+                <select id="inbox-year-mode" aria-label="Época cronológica">
+                  <option value="BBY">BBY (Negativo)</option>
+                  <option value="ABY">ABY (Positivo)</option>
+                  <option value="UNKNOWN" selected>Desconocido (-)</option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          <!-- Timeline Position Picker -->
+          <div class="edit-section">
+            <div class="section-head">
+              <h3>Posición en el catálogo — Insertar después de…</h3>
+              <span class="section-note">Busca por orden, título o serie. Al seleccionar un material verás qué quedará antes y qué quedará después.</span>
+            </div>
+
+            <div class="reorder-search-row">
+              <div class="form-field" style="margin-bottom: 0;">
+                <input
+                  type="search"
+                  id="inbox-target-search"
+                  placeholder="Buscar material anterior (ej. 1863, Light of the Jedi, Andor)…"
+                  autocomplete="off"
+                />
+              </div>
+              <button type="button" class="btn-secondary" id="btn-inbox-insert-start">
+                Al principio
+              </button>
+            </div>
+
+            <div class="target-results-list" id="inbox-target-results"></div>
+
+            <div class="selected-target-box hidden" id="inbox-selected-target"></div>
+
+            <label class="checkbox-row" id="inbox-share-row">
+              <input type="checkbox" id="inbox-share-checkbox" />
+              <span>¿Compartir el mismo número de orden que este material? (ej. audiolibro de una novela ya existente)</span>
+            </label>
+
+            <!-- Live Timeline Neighbor & Cascade Preview -->
+            <div class="reorder-preview hidden" id="inbox-preview-box">
+              <div class="timeline-neighbors" id="inbox-neighbors"></div>
+              <div class="preview-summary" id="inbox-preview-summary"></div>
+              <div class="inline-alert inline-alert-error hidden" id="inbox-preview-error"></div>
+              <div class="preview-rename-list" id="inbox-preview-list"></div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <button type="button" class="btn-secondary" id="btn-inbox-reset-form">Limpiar formulario</button>
+            <button type="submit" class="btn-primary" id="btn-inbox-confirm" disabled>
+              Confirmar y añadir al catálogo
+            </button>
+          </div>
+        </div>
+      </form>
+    </section>
+
+    <!-- VIEW 3: TIMELINE WOOKIEEPEDIA (Fase 6: Calibración y Comprobaciones periódicas) -->
+    <section id="view-timeline" class="tab-view hidden" aria-label="Calibración y actualizaciones del Timeline de Wookieepedia">
+      <div class="inbox-topbar">
+        <div class="inbox-topbar-info">
+          <h2>Timeline Wookieepedia</h2>
+          <p class="subtitle">
+            Fuente oficial (EN):
+            <a href="https://starwars.fandom.com/wiki/Timeline_of_canon_media" target="_blank" rel="noopener noreferrer" class="label-ext-link">
+              starwars.fandom.com/wiki/Timeline_of_canon_media ↗
+            </a>
+            · <span id="tl-last-sync">Sin descargar aún</span>
+          </p>
+        </div>
+        <div class="inbox-topbar-actions">
+          <button type="button" class="btn-primary" id="btn-tl-check-updates" title="Comprueba novedades, cambios de orden y fechas confirmadas sin modificar tus estados previos ni tu catálogo">
+            Comprobar actualizaciones en Wookieepedia
+          </button>
+          <button type="button" class="btn-secondary" id="btn-tl-sync" title="Descarga completa y re-emparejamiento inicial del Timeline">
+            Recalibrar completo
+          </button>
+          <label class="toggle-chip" for="tl-preserve-reviewed" title="Solo aplica al botón Recalibrar completo: conserva tus decisiones manuales previas">
+            <input type="checkbox" id="tl-preserve-reviewed" checked />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>Conservar revisadas</span>
+          </label>
+        </div>
+      </div>
+
+      <!-- Paso 2: Panel de comprobación incremental (Bloques A, B, C) -->
+      <section class="tl-updates-card" id="tl-updates-panel" aria-label="Informe de actualizaciones de Wookieepedia">
+        <div class="tl-updates-head">
+          <div class="tl-updates-tabs" role="tablist">
+            <button type="button" class="tl-upd-tab active" data-upd-tab="a" id="tl-upd-tab-a">
+              <span>A. Nuevos materiales</span>
+              <span class="tab-badge" id="tl-upd-badge-a">0</span>
+            </button>
+            <button type="button" class="tl-upd-tab" data-upd-tab="b" id="tl-upd-tab-b">
+              <span>B. Cambios de orden</span>
+              <span class="tab-badge" id="tl-upd-badge-b">0</span>
+            </button>
+            <button type="button" class="tl-upd-tab" data-upd-tab="c" id="tl-upd-tab-c">
+              <span>C. Fechas confirmadas</span>
+              <span class="tab-badge" id="tl-upd-badge-c">0</span>
+            </button>
+          </div>
+          <div class="tl-updates-meta">
+            <span class="section-note" id="tl-updates-meta-note">Pulsa «Comprobar actualizaciones en Wookieepedia» cuando quieras revisar cambios.</span>
+            <button type="button" class="btn-ghost" id="btn-tl-toggle-updates">Ocultar</button>
+          </div>
+        </div>
+
+        <div class="tl-updates-body" id="tl-updates-body">
+          <!-- Bloque A -->
+          <div id="tl-upd-pane-a" class="tl-upd-pane">
+            <div class="tl-upd-list" id="tl-upd-list-a">
+              <div class="inbox-empty">Sin nuevos materiales detectados desde la última revisión.</div>
+            </div>
+          </div>
+          <!-- Bloque B -->
+          <div id="tl-upd-pane-b" class="tl-upd-pane hidden">
+            <div class="tl-upd-list" id="tl-upd-list-b">
+              <div class="inbox-empty">Sin cambios de orden respecto a la última revisión.</div>
+            </div>
+          </div>
+          <!-- Bloque C -->
+          <div id="tl-upd-pane-c" class="tl-upd-pane hidden">
+            <div class="tl-upd-list" id="tl-upd-list-c">
+              <div class="inbox-empty">Sin fechas oficiales pendientes de confirmar respecto a la última revisión.</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Summary Status Cards (clickable filters) -->
+      <div class="tl-summary-grid" id="tl-summary-grid">
+        <button type="button" class="tl-stat-card stat-matched" data-tl-status="matched">
+          <span class="tl-stat-label">Emparejadas</span>
+          <strong class="tl-stat-value" id="tl-stat-matched">0</strong>
+        </button>
+        <button type="button" class="tl-stat-card stat-probable" data-tl-status="probable">
+          <span class="tl-stat-label">Probables por fecha</span>
+          <strong class="tl-stat-value" id="tl-stat-probable">0</strong>
+        </button>
+        <button type="button" class="tl-stat-card stat-unreviewed" data-tl-status="unreviewed">
+          <span class="tl-stat-label">Pendientes de revisar</span>
+          <strong class="tl-stat-value" id="tl-stat-unreviewed">0</strong>
+        </button>
+        <button type="button" class="tl-stat-card stat-ignored" data-tl-status="ignored">
+          <span class="tl-stat-label">Ignoradas</span>
+          <strong class="tl-stat-value" id="tl-stat-ignored">0</strong>
+        </button>
+        <button type="button" class="tl-stat-card stat-missing" data-tl-status="missing">
+          <span class="tl-stat-label">Me faltan / Conseguir</span>
+          <strong class="tl-stat-value" id="tl-stat-missing">0</strong>
+        </button>
+      </div>
+
+      <!-- Combinable Filters Toolbar -->
+      <section class="toolbar" aria-label="Filtros de Timeline">
+        <div class="toolbar-row toolbar-main">
+          <div class="search-box">
+            <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+              <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6" />
+              <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+            <input
+              type="search"
+              id="tl-filter-search"
+              placeholder="Buscar título, año o fecha de lanzamiento…"
+              autocomplete="off"
+              aria-label="Buscar en Timeline"
+            />
+            <button type="button" class="clear-search hidden" id="btn-tl-clear-search" title="Limpiar búsqueda">&times;</button>
+          </div>
+
+          <div class="select-group">
+            <select id="tl-filter-status" aria-label="Filtrar por estado de calibración">
+              <option value="all">Estado: Todos</option>
+              <option value="probable">Probables por fecha</option>
+              <option value="unreviewed">Pendientes de revisar</option>
+              <option value="matched">Emparejadas</option>
+              <option value="missing">Me faltan / Conseguir</option>
+              <option value="ignored">Ignoradas</option>
+            </select>
+
+            <select id="tl-filter-code" aria-label="Filtrar por insignia/tipo de Wookieepedia">
+              <option value="all">Todas las insignias</option>
+            </select>
+
+            <select id="tl-filter-date" aria-label="Filtrar por fecha de lanzamiento">
+              <option value="all">Fecha: Todas</option>
+              <option value="yes">Con fecha exacta (AAAA-MM-DD)</option>
+              <option value="no">Sin fecha exacta</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="toolbar-row toolbar-secondary">
+          <div class="toggles-group">
+            <label class="toggle-chip" for="tl-toggle-uncertain" title="En Wookieepedia, † indica ubicación cronológica exacta provisional">
+              <input type="checkbox" id="tl-toggle-uncertain" />
+              <span class="toggle-track" aria-hidden="true"></span>
+              <span>Ubicación provisional (<code>†</code>) <span class="chip-count" id="tl-count-uncertain">(0)</span></span>
+            </label>
+
+            <button type="button" class="btn-ghost" id="btn-tl-select-all-filtered">
+              Seleccionar todos los filtrados (<span id="tl-filtered-count-btn">0</span>)
+            </button>
+
+            <button type="button" class="btn-ghost hidden" id="btn-tl-reset-filters">
+              Limpiar filtros
+            </button>
+          </div>
+
+          <div class="results-meta">
+            <span id="tl-results-counter">0 entradas</span>
+            <label class="pagesize-wrap" for="tl-page-size">
+              <span>Ver</span>
+              <select id="tl-page-size" aria-label="Entradas por página">
+                <option value="50">50</option>
+                <option value="100" selected>100</option>
+                <option value="250">250</option>
+                <option value="500">500</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <!-- Bulk Action Bar -->
+        <div class="selection-bar hidden" id="tl-selection-bar">
+          <span id="tl-selection-label">0 seleccionadas</span>
+          <div class="selection-bar-actions">
+            <button type="button" class="btn-primary btn-sm" id="btn-tl-bulk-confirm" title="Confirmar vínculo en todas las entradas probables seleccionadas">
+              ✓ Confirmar probables
+            </button>
+            <button type="button" class="btn-secondary btn-sm" id="btn-tl-bulk-ignore">
+              Ignorar
+            </button>
+            <button type="button" class="btn-danger btn-sm" id="btn-tl-bulk-missing">
+              Me falta / Conseguir
+            </button>
+            <button type="button" class="btn-ghost" id="btn-tl-bulk-unreviewed">
+              Marcar pendiente
+            </button>
+            <button type="button" class="btn-ghost" id="btn-tl-clear-selection">
+              Limpiar selección
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Timeline Table -->
+      <main class="table-card">
+        <div class="table-wrap">
+          <table class="catalog-table tl-table">
+            <thead>
+              <tr>
+                <th class="col-select">
+                  <input type="checkbox" id="tl-select-page" title="Seleccionar página actual" aria-label="Seleccionar página actual" />
+                </th>
+                <th class="col-tl-idx">#</th>
+                <th class="col-tl-year">Año</th>
+                <th class="col-tl-code">Tipo</th>
+                <th class="col-tl-title">Título en Wookieepedia y cruce con catálogo</th>
+                <th class="col-tl-date">Lanzamiento</th>
+                <th class="col-tl-status">Estado</th>
+                <th class="col-tl-actions">Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="tl-tbody">
+              <tr>
+                <td colspan="8" class="empty-cell">Pulsa «Descargar y calibrar Timeline (EN)» para iniciar la calibración inicial.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="pagination-bar">
+          <div class="pagination-info" id="tl-pagination-info">—</div>
+          <div class="pagination-controls">
+            <button type="button" class="btn-page" id="btn-tl-first">&laquo;</button>
+            <button type="button" class="btn-page" id="btn-tl-prev">Anterior</button>
+            <span class="page-indicator" id="tl-page-indicator">1 / 1</span>
+            <button type="button" class="btn-page" id="btn-tl-next">Siguiente</button>
+            <button type="button" class="btn-page" id="btn-tl-last">&raquo;</button>
+          </div>
+        </footer>
+      </main>
+    </section>
+  </div>
+
+  <!-- Modal 1: Item Ficha & Edit (Cover, Author, Wookieepedia EN, Title, Date, Year) -->
+  <div class="modal-backdrop hidden" id="edit-item-modal" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title">
+    <div class="modal-panel modal-xl">
+      <div class="modal-header">
+        <h2 id="edit-modal-title">Ficha y edición del material</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="edit-item-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="item-meta-strip item-meta-strip-between">
+          <div class="item-meta-left" id="edit-item-meta"></div>
+          <button type="button" class="btn-read-toggle" id="edit-read-status-btn" title="Cambiar estado Leído / Visto">
+            Pendiente
+          </button>
+        </div>
+
+        <!-- Section 0: Cover, Author & English Wookieepedia Enrichment -->
+        <div class="edit-section">
+          <div class="section-head">
+            <h3>Portada, Autor y Wookieepedia (EN)</h3>
+          </div>
+
+          <div class="ficha-grid">
+            <!-- Left: Cover preview + manual upload/paste -->
+            <div class="ficha-cover-col">
+              <div class="ficha-cover-frame" id="edit-cover-frame" title="Puedes pegar una imagen con Ctrl+V con esta ventana abierta">
+                <img id="edit-cover-img" class="hidden" alt="Portada del material" />
+                <div class="ficha-cover-placeholder" id="edit-cover-placeholder">
+                  <span>Sin portada</span>
+                  <small>Ctrl+V para pegar</small>
+                </div>
+              </div>
+              <div class="ficha-cover-actions">
+                <label class="btn-secondary btn-sm file-upload-btn" for="edit-cover-file-input">
+                  Subir imagen…
+                </label>
+                <input type="file" id="edit-cover-file-input" class="sr-only" accept="image/jpeg,image/png,image/webp,image/gif" />
+                <button type="button" class="btn-ghost btn-sm hidden" id="btn-remove-cover">Quitar</button>
+              </div>
+              <div class="field-hint hidden" id="edit-cover-staged-hint">Imagen lista para guardar.</div>
+            </div>
+
+            <!-- Right: Author, URL, Direct Image URL + Wookieepedia EN Search -->
+            <div class="ficha-fields-col">
+              <form id="edit-metadata-form" class="ficha-meta-form">
+                <div class="form-field">
+                  <label for="edit-author-input">Autor / Escritor / Director</label>
+                  <input type="text" id="edit-author-input" autocomplete="off" placeholder="Ej. Charles Soule" />
+                </div>
+
+                <div class="form-field">
+                  <div class="label-with-link">
+                    <label for="edit-wiki-url-input">URL de Wookieepedia en inglés</label>
+                    <a id="edit-wiki-url-link" class="label-ext-link hidden" href="#" target="_blank" rel="noopener noreferrer">Abrir en Wookieepedia ↗</a>
+                  </div>
+                  <input
+                    type="url"
+                    id="edit-wiki-url-input"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="https://starwars.fandom.com/wiki/..."
+                  />
+                </div>
+
+                <div class="form-field">
+                  <label for="edit-cover-url-input">Pegar URL directa de portada (opcional)</label>
+                  <input
+                    type="url"
+                    id="edit-cover-url-input"
+                    autocomplete="off"
+                    spellcheck="false"
+                    placeholder="https://static.wikia.nocookie.net/..."
+                  />
+                </div>
+
+                <div class="section-actions">
+                  <button type="submit" class="btn-primary" id="btn-save-metadata">
+                    Guardar portada, autor y URL
+                  </button>
+                </div>
+              </form>
+
+              <!-- English Wookieepedia auto-lookup & preview -->
+              <div class="wiki-enrich-box">
+                <div class="wiki-enrich-head">
+                  <strong>Obtener desde Wookieepedia (EN)</strong>
+                  <span class="section-note">Busca automáticamente o introduce un término / URL inglesa</span>
+                </div>
+                <div class="wiki-search-row">
+                  <input
+                    type="text"
+                    id="wiki-search-input"
+                    autocomplete="off"
+                    placeholder="Búsqueda personalizada o URL de starwars.fandom.com/wiki/…"
+                  />
+                  <button type="button" class="btn-secondary" id="btn-wiki-preview">
+                    Buscar en Wookieepedia (EN)
+                  </button>
+                </div>
+
+                <div class="wiki-preview-card hidden" id="wiki-preview-card">
+                  <div class="wiki-preview-candidate-row hidden" id="wiki-candidate-row">
+                    <label for="wiki-candidate-select">Candidato encontrado:</label>
+                    <select id="wiki-candidate-select"></select>
+                  </div>
+
+                  <div class="wiki-preview-body">
+                    <div class="wiki-preview-thumb-wrap">
+                      <img id="wiki-preview-img" class="hidden" referrerpolicy="no-referrer" alt="Vista previa de portada" />
+                      <div class="wiki-preview-noimg hidden" id="wiki-preview-noimg">Sin imagen</div>
+                    </div>
+                    <div class="wiki-preview-info">
+                      <div class="wiki-preview-title-row">
+                        <strong id="wiki-preview-page-title">—</strong>
+                        <a id="wiki-preview-page-link" class="label-ext-link" href="#" target="_blank" rel="noopener noreferrer">Ver página ↗</a>
+                      </div>
+                      <div class="wiki-preview-line">
+                        <span>Autor/Dir.:</span> <strong id="wiki-preview-author">—</strong>
+                      </div>
+                      <div class="inline-alert inline-alert-warn hidden" id="wiki-preview-legends-warn">
+                        Atención: esta página parece pertenecer a Legends. Selecciona otro candidato si existe versión Canon.
+                      </div>
+                      <div class="wiki-apply-checks">
+                        <label><input type="checkbox" id="wiki-apply-cover" checked /> Portada</label>
+                        <label><input type="checkbox" id="wiki-apply-author" checked /> Autor</label>
+                        <label><input type="checkbox" id="wiki-apply-url" checked /> URL individual</label>
+                      </div>
+                      <div class="wiki-preview-actions">
+                        <button type="button" class="btn-primary btn-sm" id="btn-wiki-apply">
+                          Aplicar vista previa y guardar portada
+                        </button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Section A: Title & Disk Rename -->
+        <form id="edit-title-form" class="edit-section">
+          <div class="section-head">
+            <h3>1. Título y nombre de archivo</h3>
+          </div>
+          <div class="form-field">
+            <label for="edit-title-input">Título</label>
+            <input type="text" id="edit-title-input" required autocomplete="off" />
+          </div>
+          <div class="filename-preview-box" id="edit-filename-preview-box">
+            <span class="preview-label">Archivo resultante en disco:</span>
+            <code id="edit-filename-preview">—</code>
+          </div>
+          <div class="section-actions">
+            <button type="submit" class="btn-primary" id="btn-save-title">Guardar título</button>
+          </div>
+        </form>
+
+        <!-- Section B: Publication Date & CreationTime -->
+        <form id="edit-date-form" class="edit-section">
+          <div class="section-head">
+            <h3>2. Fecha de publicación y <code>CreationTime</code></h3>
+          </div>
+          <div class="date-input-row">
+            <div class="form-field">
+              <label for="edit-date-picker">Selector de calendario</label>
+              <input type="date" id="edit-date-picker" />
+            </div>
+            <div class="form-field">
+              <label for="edit-date-text">Valor exacto o texto (ej. <code>TBA</code>, <code>2026-XX-XX</code> o vacío)</label>
+              <input type="text" id="edit-date-text" placeholder="AAAA-MM-DD" autocomplete="off" spellcheck="false" />
+            </div>
+          </div>
+          <div class="section-actions">
+            <button type="button" class="btn-secondary" id="btn-clear-date">Dejar vacía</button>
+            <button type="submit" class="btn-primary" id="btn-save-date">Guardar fecha</button>
+          </div>
+        </form>
+
+        <!-- Section C: Internal Chronological Year (BBY / ABY / Unknown) -->
+        <form id="edit-year-form" class="edit-section">
+          <div class="section-head">
+            <h3>3. Año cronológico interno (<code>BBY</code> / <code>ABY</code>)</h3>
+          </div>
+          <div class="year-input-row">
+            <div class="form-field">
+              <label for="edit-year-number">Año</label>
+              <input type="number" id="edit-year-number" min="0" step="1" placeholder="Ej. 396" />
+            </div>
+            <div class="form-field">
+              <label for="edit-year-mode">Época</label>
+              <select id="edit-year-mode">
+                <option value="BBY">BBY (Antes de la Batalla de Yavin)</option>
+                <option value="ABY">ABY (Después de la Batalla de Yavin)</option>
+                <option value="UNKNOWN">Desconocido (-)</option>
+              </select>
+            </div>
+          </div>
+          <div class="section-actions">
+            <button type="submit" class="btn-primary" id="btn-save-year">Guardar año</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 2: Bulk Series Edit (Name + Wookieepedia URL) -->
+  <div class="modal-backdrop hidden" id="series-modal" role="dialog" aria-modal="true" aria-labelledby="series-modal-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="series-modal-title">Editar serie en bloque</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="series-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="series-rename-form" class="modal-body">
+        <p class="modal-desc">
+          Actualiza el nombre de la serie y su enlace de Wookieepedia. No modifica nombres de archivo en disco.
+        </p>
+
+        <div class="form-field">
+          <label for="series-old-select">Serie actual</label>
+          <select id="series-old-select" required></select>
+        </div>
+
+        <div class="form-field">
+          <label for="series-new-input">Nombre de la serie</label>
+          <input type="text" id="series-new-input" required autocomplete="off" placeholder="Ej. Poe Dameron (2016)" />
+        </div>
+
+        <div class="form-field">
+          <div class="label-with-link">
+            <label for="series-url-input">Enlace de Wookieepedia</label>
+            <a id="series-url-preview" class="label-ext-link hidden" href="#" target="_blank" rel="noopener noreferrer">Abrir enlace ↗</a>
+          </div>
+          <input
+            type="url"
+            id="series-url-input"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="https://starwars.fandom.com/wiki/..."
+          />
+        </div>
+
+        <div class="inline-alert inline-alert-warn hidden" id="series-merge-warning"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="series-modal">Cancelar</button>
+          <button type="submit" class="btn-primary" id="btn-save-series">Guardar serie</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 3: Cascade Reorder -->
+  <div class="modal-backdrop hidden" id="reorder-modal" role="dialog" aria-modal="true" aria-labelledby="reorder-modal-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="reorder-modal-title">Reordenar en cronología (cascada)</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="reorder-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="item-meta-strip" id="reorder-source-meta"></div>
+
+        <div class="reorder-target-picker">
+          <div class="form-field">
+            <label for="reorder-target-search">Mover detrás de… (busca por orden, título o serie)</label>
+            <div class="reorder-search-row">
+              <input
+                type="search"
+                id="reorder-target-search"
+                placeholder="Ej. 1863, Alphabet Squadron, Andor…"
+                autocomplete="off"
+              />
+              <button type="button" class="btn-secondary" id="btn-move-to-start">
+                Al principio
+              </button>
+            </div>
+          </div>
+
+          <div class="target-results-list" id="reorder-target-results"></div>
+
+          <div class="selected-target-box hidden" id="reorder-selected-target"></div>
+
+          <label class="checkbox-row" id="reorder-share-row">
+            <input type="checkbox" id="reorder-share-checkbox" />
+            <span>Comparte número de orden con este material (mismo título, ej. novela + audiolibro)</span>
+          </label>
+        </div>
+
+        <!-- Dry-run preview -->
+        <div class="reorder-preview hidden" id="reorder-preview-box">
+          <div class="preview-summary" id="reorder-preview-summary"></div>
+          <div class="inline-alert inline-alert-error hidden" id="reorder-preview-error"></div>
+          <div class="inline-alert inline-alert-warn hidden" id="reorder-preview-era-warn"></div>
+          <div class="preview-rename-list" id="reorder-preview-list"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="reorder-modal">Cancelar</button>
+          <button type="button" class="btn-primary" id="btn-confirm-reorder" disabled>
+            Confirmar y reordenar
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 4: Batch Job Progress (Reapply Dates / Cascade Reorder) -->
+  <div class="modal-backdrop hidden" id="job-modal" role="dialog" aria-modal="true" aria-labelledby="job-modal-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="job-modal-title">Operación en curso</h2>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc" id="job-message">Preparando…</p>
+        <div class="progress-track">
+          <div class="progress-fill" id="job-progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="progress-stats">
+          <span id="job-counter">0 / 0</span>
+          <span id="job-percent">0%</span>
+        </div>
+        <div class="job-result-box hidden" id="job-result-box"></div>
+        <div class="modal-footer">
+          <button type="button" class="btn-danger hidden" id="btn-cancel-job">Detener lote</button>
+          <button type="button" class="btn-primary hidden" id="btn-close-job-modal">Cerrar</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5: Confirm Reapply All Dates -->
+  <div class="modal-backdrop hidden" id="confirm-dates-modal" role="dialog" aria-modal="true" aria-labelledby="confirm-dates-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="confirm-dates-title">Reaplicar todas las fechas a los archivos</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="confirm-dates-modal" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Se volverá a aplicar la propiedad <code>CreationTime</code> de Windows a las <code>00:00:00</code> desde SQLite en todos los archivos accesibles de <code>Canon/</code> con fecha exacta (<code>AAAA-MM-DD</code>).
+        </p>
+        <p class="modal-desc">
+          Se ejecuta vía <code>ctypes</code> (<em>Zero-Download</em>, sin descargar los 279 GB), con pausa de cortesía de <code>0.03s</code> por archivo (~80 s en total).
+        </p>
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="confirm-dates-modal">Cancelar</button>
+          <button type="button" class="btn-primary" id="btn-start-reapply-dates">Iniciar reaplicado</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 7: Batch Wookieepedia Enrichment (EN) -->
+  <div class="modal-backdrop hidden" id="enrich-batch-modal" role="dialog" aria-modal="true" aria-labelledby="enrich-batch-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="enrich-batch-title">Enriquecer desde Wookieepedia en inglés (por lotes)</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="enrich-batch-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="enrich-batch-form" class="modal-body">
+        <div class="inbox-grid-2">
+          <div class="form-field">
+            <label for="batch-scope-select">Ámbito del lote</label>
+            <select id="batch-scope-select">
+              <option value="source">Por serie</option>
+              <option value="era">Por Era</option>
+              <option value="selected">Selección actual del catálogo</option>
+              <option value="all">Todo el catálogo</option>
+            </select>
+          </div>
+
+          <div class="form-field" id="batch-source-field">
+            <label for="batch-source-select">Serie</label>
+            <select id="batch-source-select"></select>
+          </div>
+
+          <div class="form-field hidden" id="batch-era-field">
+            <label for="batch-era-select">Era</label>
+            <select id="batch-era-select"></select>
+          </div>
+
+          <div class="form-field hidden" id="batch-selected-field">
+            <label>Materiales seleccionados</label>
+            <div class="selected-target-box" id="batch-selected-summary">0 materiales seleccionados</div>
+          </div>
+        </div>
+
+        <div class="form-field">
+          <label for="batch-limit-input">Límite máximo de muestra (vacío = todos)</label>
+          <input type="number" id="batch-limit-input" min="1" max="5000" step="1" placeholder="Ej. 5 o 10 para probar primero" />
+        </div>
+
+        <div class="batch-checks-grid">
+          <label class="checkbox-row">
+            <input type="checkbox" id="batch-fetch-cover" checked />
+            <span>Descargar portada en <code>Portadas\</code></span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="batch-fetch-author" checked />
+            <span>Extraer Autor / Escritor / Director</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="batch-update-url" checked />
+            <span>Completar URL individual (si falta o es de serie)</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="batch-only-missing" checked />
+            <span>Solo materiales a los que les falte portada o autor</span>
+          </label>
+          <label class="checkbox-row">
+            <input type="checkbox" id="batch-only-accessible" checked />
+            <span>Solo materiales accesibles (<code>Order != XXXX</code>)</span>
+          </label>
+        </div>
+
+        <div class="reorder-preview" id="batch-enrich-preview">
+          <div class="preview-summary" id="batch-preview-summary">Calculando elementos del lote…</div>
+          <div class="preview-rename-list" id="batch-preview-list"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="enrich-batch-modal">Cancelar</button>
+          <button type="submit" class="btn-primary" id="btn-start-batch-enrich" disabled>
+            Iniciar enriquecimiento
+          </button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Modal 8: Maintenance — Cleanup Empty `.txt` Markers -->
+  <div class="modal-backdrop hidden" id="txt-cleanup-modal" role="dialog" aria-modal="true" aria-labelledby="txt-cleanup-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="txt-cleanup-title">Mantenimiento: Limpiar archivos <code>.txt</code> vacíos</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="txt-cleanup-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <p class="modal-desc">
+          Escanea <code>&lt;data_root&gt;\Canon\</code> sin leer contenidos (<em>Zero-Download</em>) buscando antiguos marcadores <code>.txt</code> de <strong>0 bytes</strong>. Los archivos <code>.txt</code> con contenido nunca se seleccionan ni se borran.
+        </p>
+
+        <div class="txt-cleanup-summary" id="txt-cleanup-summary">Escaneando…</div>
+
+        <div class="edit-section" id="txt-disk-section">
+          <div class="section-head">
+            <h3>Archivos <code>.txt</code> vacíos (0 bytes) en <code>Canon\</code></h3>
+            <div class="txt-select-actions">
+              <button type="button" class="btn-ghost" id="btn-txt-select-all">Marcar todos</button>
+              <button type="button" class="btn-ghost" id="btn-txt-select-none">Desmarcar</button>
+              <button type="button" class="btn-ghost" id="btn-txt-rescan">Reescanear</button>
+            </div>
+          </div>
+          <div class="txt-list-box" id="txt-empty-files-list"></div>
+        </div>
+
+        <div class="edit-section hidden" id="txt-db-section">
+          <div class="section-head">
+            <h3>Registros placeholder <code>.txt</code> en <code>catalog.db</code></h3>
+            <span class="section-note">Opcional: solo se borran si marcas la casilla siguiente</span>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="txt-remove-db-checkbox" />
+            <span>Eliminar también de <code>catalog.db</code> los registros placeholder <code>.txt</code> marcados (crea copia JSON antes/después)</span>
+          </label>
+          <div class="txt-list-box hidden" id="txt-db-records-list"></div>
+        </div>
+
+        <div class="inline-alert inline-alert-warn hidden" id="txt-non-empty-info"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="txt-cleanup-modal">Cerrar</button>
+          <button type="button" class="btn-danger" id="btn-confirm-txt-cleanup" disabled>
+            Confirmar eliminación
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 9: Manual Link Timeline Entry -> Catalog Items (multi-select for Novel + Audiobook) -->
+  <div class="modal-backdrop hidden" id="tl-link-modal" role="dialog" aria-modal="true" aria-labelledby="tl-link-modal-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="tl-link-modal-title">Vincular entrada del Timeline con tu catálogo</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="tl-link-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="item-meta-strip" id="tl-link-entry-meta"></div>
+
+        <p class="modal-desc">
+          Marca uno o varios registros de tu catálogo (por ejemplo, la <strong>Novela</strong> y su <strong>Audiolibro</strong>). Al guardar, el estado pasará a <code>matched</code> con copia JSON automática.
+        </p>
+
+        <div class="selected-target-box hidden" id="tl-link-selected-chips"></div>
+
+        <div class="form-field">
+          <label for="tl-link-search-input">Buscar en tu catálogo (título, fecha <code>AAAA-MM-DD</code>, orden, serie o autor)</label>
+          <input
+            type="search"
+            id="tl-link-search-input"
+            autocomplete="off"
+            placeholder="Escribe para buscar (vacío muestra coincidencias por fecha exacta)…"
+          />
+        </div>
+
+        <div class="tl-link-results" id="tl-link-results"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="tl-link-modal">Cancelar</button>
+          <button type="button" class="btn-primary" id="btn-tl-save-link" disabled>
+            Guardar vínculo (matched)
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 10: Assisted Block Reorder Preview & Confirmation (Timeline Bloque B) -->
+  <div class="modal-backdrop hidden" id="tl-reorder-modal" role="dialog" aria-modal="true" aria-labelledby="tl-reorder-modal-title">
+    <div class="modal-panel modal-lg">
+      <div class="modal-header">
+        <h2 id="tl-reorder-modal-title">Previsualizar y aplicar nueva posición cronológica</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="tl-reorder-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <div class="modal-body">
+        <div class="item-meta-strip" id="tl-reorder-source-meta"></div>
+
+        <div class="selected-target-box" id="tl-reorder-target-box"></div>
+
+        <div class="reorder-preview" id="tl-reorder-preview-box">
+          <div class="preview-summary" id="tl-reorder-preview-summary">Calculando archivos afectados en Canon\…</div>
+          <div class="inline-alert inline-alert-error hidden" id="tl-reorder-preview-error"></div>
+          <div class="inline-alert inline-alert-warn hidden" id="tl-reorder-preview-era-warn"></div>
+          <div class="preview-rename-list" id="tl-reorder-preview-list"></div>
+        </div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="tl-reorder-modal">Cancelar</button>
+          <button type="button" class="btn-primary" id="btn-tl-confirm-reorder" disabled>
+            Confirmar y aplicar reordenación
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5b: Sync Google Drive File IDs (Zero-Download, drive.readonly) -->
+  <div class="modal-backdrop hidden" id="drive-sync-modal" role="dialog" aria-modal="true" aria-labelledby="drive-sync-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="drive-sync-title">Sincronizar IDs de Google Drive</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="drive-sync-modal" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Escanea las 4 carpetas de Era dentro de <code>Star Wars → Canon</code> mediante la API de Google Drive (ámbito <code>drive.readonly</code>, <em>Zero-Download</em>: no descarga ningún archivo) para rellenar <code>drive_file_id</code> en SQLite y habilitar los enlaces directos en la tablet.
+        </p>
+
+        <dl class="path-diagnostics">
+          <div>
+            <dt>Credenciales OAuth (<code>credentials.json</code>)</dt>
+            <dd id="drive-diag-creds">Comprobando…</dd>
+          </div>
+          <div>
+            <dt>Token guardado (<code>token_drive.json</code>)</dt>
+            <dd id="drive-diag-token">Comprobando…</dd>
+          </div>
+          <div>
+            <dt>Materiales accesibles vinculados</dt>
+            <dd id="drive-diag-coverage">—</dd>
+          </div>
+        </dl>
+
+        <div class="inline-alert inline-alert-warn hidden" id="drive-sync-hint"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="drive-sync-modal">Cancelar</button>
+          <button type="button" class="btn-primary" id="btn-start-drive-sync" disabled>
+            Sincronizar IDs de Drive
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 5c: One-Click Publish for Tablet to GitHub Pages (Paso 11) -->
+  <div class="modal-backdrop hidden" id="github-publish-modal" role="dialog" aria-modal="true" aria-labelledby="github-publish-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="github-publish-title">Publicar para Tablet (GitHub Pages)</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="github-publish-modal" aria-label="Cerrar">&times;</button>
+      </div>
+      <div class="modal-body">
+        <p class="modal-desc">
+          Sincroniza IDs pendientes de Drive (si hay), trae y fusiona en SQLite las marcas <strong>Leído / Visto</strong> hechas en la tablet, exporta <code>docs/</code> con las portadas actualizadas y sube los cambios a GitHub Pages.
+        </p>
+
+        <dl class="path-diagnostics">
+          <div>
+            <dt>Ejecutable <code>git.exe</code></dt>
+            <dd id="gh-diag-git">Comprobando…</dd>
+          </div>
+          <div>
+            <dt>Repositorio y remoto <code>origin</code></dt>
+            <dd id="gh-diag-repo">Comprobando…</dd>
+          </div>
+          <div>
+            <dt>Cambios locales actuales</dt>
+            <dd id="gh-diag-changes">—</dd>
+          </div>
+          <div>
+            <dt>Enlaces de Drive pendientes</dt>
+            <dd id="gh-diag-drive">—</dd>
+          </div>
+          <div>
+            <dt>URL de la PWA en tablet</dt>
+            <dd id="gh-diag-pages">—</dd>
+          </div>
+        </dl>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="gh-include-source-checkbox" />
+          <span>Incluir también respaldo del código fuente del proyecto (respetando <code>.gitignore</code>; nunca se suben credenciales ni <code>.venv</code>)</span>
+        </label>
+
+        <div class="inline-alert inline-alert-warn hidden" id="gh-publish-hint"></div>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="github-publish-modal">Cancelar</button>
+          <button type="button" class="btn-primary" id="btn-start-github-publish" disabled>
+            Publicar ahora en GitHub
+          </button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal 6: Settings (data_root in config.json) -->
+  <div class="modal-backdrop hidden" id="settings-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="modal-title">Configuración de ruta (<code>config.json</code>)</h2>
+        <button type="button" class="btn-icon-close" data-close-modal="settings-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="settings-form" class="modal-body">
+        <p class="modal-desc">
+          SQLite es la fuente única de verdad. El archivo Excel histórico no se modifica; cada cambio guarda una copia JSON en <code>_backups</code> (se conservan las últimas 15).
+        </p>
+
+        <div class="form-field">
+          <label for="input-data-root">Carpeta raíz (<code>data_root</code>)</label>
+          <input
+            type="text"
+            id="input-data-root"
+            required
+            spellcheck="false"
+            placeholder="G:\Mi unidad\Star Wars"
+          />
+        </div>
+
+        <dl class="path-diagnostics">
+          <div>
+            <dt>Estado de <code>data_root</code></dt>
+            <dd id="diag-data-root">—</dd>
+          </div>
+          <div>
+            <dt>Carpeta <code>Canon</code></dt>
+            <dd id="diag-canon">—</dd>
+          </div>
+          <div>
+            <dt>Carpeta <code>Portadas</code> (fuera de <code>Canon</code>)</dt>
+            <dd id="diag-covers">—</dd>
+          </div>
+          <div>
+            <dt>Base de datos local (SQLite — fuente de verdad)</dt>
+            <dd id="diag-db">—</dd>
+          </div>
+          <div>
+            <dt>Copias de seguridad JSON en Drive</dt>
+            <dd id="diag-backups">—</dd>
+          </div>
+          <div>
+            <dt>Índice Excel histórico (solo referencia, intacto)</dt>
+            <dd id="diag-index">—</dd>
+          </div>
+        </dl>
+
+        <div class="modal-footer">
+          <button type="button" class="btn-secondary" data-close-modal="settings-modal">Cancelar</button>
+          <button type="submit" class="btn-primary" id="btn-save-settings">Guardar ruta</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="/static/app.js?v=12" defer></script>
+</body>
+</html>

@@ -1,0 +1,259 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>Catálogo Star Wars</title>
+  <meta name="description" content="Catálogo cronológico de Star Wars Canon (solo lectura con acceso directo a Google Drive)." />
+  <meta name="theme-color" content="#0A0D14" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Holocrón SW" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./holocron.ico" type="image/x-icon" />
+  <link rel="apple-touch-icon" href="./icons/icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Exo+2:wght@500;600;700&family=Rajdhani:wght@600;700&display=swap" />
+  <link rel="stylesheet" href="./style.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Header (Clean, read-only Holocron header) -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 36 36" fill="none" class="holocron-logo">
+            <polygon points="18,3 31,10.5 31,25.5 18,33 5,25.5 5,10.5" stroke="#E5B822" stroke-width="1.8" fill="rgba(56,189,248,0.08)" />
+            <polygon points="18,9.5 25.5,13.8 25.5,22.2 18,26.5 10.5,22.2 10.5,13.8" stroke="#E5B822" stroke-width="1.15" stroke-opacity="0.8" fill="rgba(56,189,248,0.12)" />
+            <path d="M18 3V18M18 18L31 25.5M18 18L5 25.5" stroke="#38BDF8" stroke-width="1.2" stroke-opacity="0.85" />
+            <circle cx="18" cy="18" r="2.7" fill="#38BDF8" />
+          </svg>
+        </div>
+        <div class="brand-text">
+          <h1>Catálogo Star Wars Canon</h1>
+        </div>
+      </div>
+
+      <div class="header-right">
+        <span class="sync-status-pill hidden" id="sync-status-pill" aria-live="polite"></span>
+        <button
+          type="button"
+          class="btn-tool btn-github-sync"
+          id="btn-open-github-sync"
+          title="Configurar token de GitHub para sincronizar tus materiales Leídos / Vistos"
+        >
+          <span class="sync-dot" id="github-sync-dot" aria-hidden="true"></span>
+          <span>Sincronización GitHub</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Filters & Sorting Toolbar -->
+    <section class="toolbar" aria-label="Filtros y ordenación">
+      <div class="toolbar-row toolbar-main">
+        <div class="search-box">
+          <svg class="search-icon" viewBox="0 0 20 20" fill="none" aria-hidden="true">
+            <circle cx="9" cy="9" r="6" stroke="currentColor" stroke-width="1.6" />
+            <path d="M13.5 13.5L17 17" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <input
+            type="search"
+            id="filter-search"
+            placeholder="Buscar por título, autor u orden…"
+            autocomplete="off"
+            aria-label="Buscar por título, autor u orden"
+          />
+          <button type="button" class="clear-search hidden" id="btn-clear-search" title="Limpiar búsqueda" aria-label="Limpiar búsqueda">&times;</button>
+        </div>
+
+        <div class="select-group">
+          <label class="sr-only" for="filter-era">Era</label>
+          <select id="filter-era" aria-label="Filtrar por Era">
+            <option value="">Todas las eras</option>
+          </select>
+
+          <label class="sr-only" for="filter-type">Tipo</label>
+          <select id="filter-type" aria-label="Filtrar por Tipo de material">
+            <option value="">Todos los tipos</option>
+          </select>
+
+          <label class="sr-only" for="filter-source">Serie</label>
+          <select id="filter-source" aria-label="Filtrar por Serie">
+            <option value="">Todas las series</option>
+          </select>
+
+          <label class="sr-only" for="filter-read-status">Estado de lectura</label>
+          <select id="filter-read-status" aria-label="Filtrar por estado Leído / Visto">
+            <option value="all">Lectura: Todos</option>
+            <option value="read">Leídos</option>
+            <option value="unread">Pendientes</option>
+          </select>
+
+          <label class="sr-only" for="filter-sort">Ordenar por</label>
+          <select id="filter-sort" aria-label="Ordenar resultados">
+            <option value="chronology">Orden: Cronología interna</option>
+            <option value="pub_date_asc">Orden: Publicación (más antigua)</option>
+            <option value="pub_date_desc">Orden: Publicación (más reciente)</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="toolbar-row toolbar-secondary">
+        <div class="toggles-group">
+          <label class="toggle-chip" for="toggle-inaccessible">
+            <input type="checkbox" id="toggle-inaccessible" />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>Mostrar no accesibles <span class="chip-count" id="count-inaccessible">0</span></span>
+          </label>
+
+          <label class="toggle-chip" for="toggle-thumbs" id="toggle-thumbs-wrap">
+            <input type="checkbox" id="toggle-thumbs" checked />
+            <span class="toggle-track" aria-hidden="true"></span>
+            <span>Miniaturas</span>
+          </label>
+
+          <button type="button" class="btn-ghost hidden" id="btn-reset-filters">
+            Limpiar filtros
+          </button>
+        </div>
+
+        <div class="results-meta">
+          <div class="view-switcher" role="group" aria-label="Modo de visualización">
+            <button type="button" class="view-btn active" id="btn-view-table" data-view="table">
+              Tabla
+            </button>
+            <button type="button" class="view-btn" id="btn-view-grid" data-view="grid">
+              Cuadrícula
+            </button>
+          </div>
+          <span id="results-counter">0 registros</span>
+          <label class="pagesize-wrap" for="select-page-size">
+            <span>Ver</span>
+            <select id="select-page-size" aria-label="Registros por página">
+              <option value="50">50</option>
+              <option value="100" selected>100</option>
+              <option value="250">250</option>
+              <option value="500">500</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </section>
+
+    <!-- Catalog Container (Table + Grid Views) -->
+    <main class="table-card">
+      <div class="table-wrap" id="table-view-wrap">
+        <table class="catalog-table">
+          <thead>
+            <tr>
+              <th class="col-order">Orden</th>
+              <th class="col-year">Año</th>
+              <th class="col-title">Título / Autor</th>
+              <th class="col-source">Serie</th>
+              <th class="col-type">Tipo</th>
+              <th class="col-era">Era</th>
+              <th class="col-pubdate">Publicación</th>
+              <th class="col-read">Leído</th>
+            </tr>
+          </thead>
+          <tbody id="catalog-tbody">
+            <tr>
+              <td colspan="8" class="empty-cell">Cargando catálogo…</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="grid-wrap hidden" id="grid-view-wrap">
+        <div class="catalog-grid" id="catalog-grid"></div>
+      </div>
+
+      <!-- Pagination -->
+      <footer class="pagination-bar" id="pagination-bar">
+        <div class="pagination-info" id="pagination-info">—</div>
+        <div class="pagination-controls">
+          <button type="button" class="btn-page" id="btn-first-page" title="Primera página" aria-label="Primera página">&laquo;</button>
+          <button type="button" class="btn-page" id="btn-prev-page">Anterior</button>
+          <span class="page-indicator" id="page-indicator">1 / 1</span>
+          <button type="button" class="btn-page" id="btn-next-page">Siguiente</button>
+          <button type="button" class="btn-page" id="btn-last-page" title="Última página" aria-label="Última página">&raquo;</button>
+        </div>
+      </footer>
+    </main>
+  </div>
+
+  <!-- GitHub Bidirectional Read-Status Sync Modal -->
+  <div class="modal-backdrop hidden" id="github-sync-modal" role="dialog" aria-modal="true" aria-labelledby="github-sync-title">
+    <div class="modal-panel">
+      <div class="modal-header">
+        <h2 id="github-sync-title">Sincronización GitHub</h2>
+        <button type="button" class="btn-icon-close" id="btn-close-github-modal" aria-label="Cerrar">&times;</button>
+      </div>
+
+      <form id="github-sync-form" class="modal-body">
+        <p class="modal-desc">
+          Conecta un <strong>Fine-Grained Personal Access Token</strong> de GitHub (con permiso <code>Contents: Read and write</code> solo en este repositorio) para guardar tus marcas de <strong>Leído / Visto</strong> en <code>docs/read_status.json</code> y sincronizarlas con tu PC.
+        </p>
+
+        <div class="sync-summary-box" id="github-modal-status">
+          Estado: Sin configurar (los cambios se guardan solo en este dispositivo).
+        </div>
+
+        <div class="form-field">
+          <label for="input-gh-repo">Repositorio de GitHub (<code>usuario/repositorio</code>)</label>
+          <input
+            type="text"
+            id="input-gh-repo"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="rpavia1/catalogo-star-wars"
+          />
+        </div>
+
+        <div class="form-field">
+          <label for="input-gh-token">Fine-Grained Personal Access Token</label>
+          <input
+            type="password"
+            id="input-gh-token"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="github_pat_…"
+          />
+          <span class="field-hint">
+            Se guarda exclusivamente en el <code>localStorage</code> de este navegador y solo se envía a <code>api.github.com</code>.
+          </span>
+        </div>
+
+        <div class="inline-alert inline-alert-error hidden" id="github-modal-error"></div>
+
+        <div class="modal-footer modal-footer-spread">
+          <div class="modal-footer-left">
+            <button type="button" class="btn-danger hidden" id="btn-clear-gh-token">
+              Borrar token
+            </button>
+          </div>
+          <div class="modal-footer-right">
+            <button type="button" class="btn-secondary hidden" id="btn-sync-gh-now">
+              Sincronizar ahora
+            </button>
+            <button type="button" class="btn-secondary" id="btn-cancel-github-modal">
+              Cerrar
+            </button>
+            <button type="submit" class="btn-primary" id="btn-save-gh-config">
+              Guardar y sincronizar
+            </button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast Stack -->
+  <div class="toast-container" id="toast-container" aria-live="polite"></div>
+
+  <script src="./app.js" defer></script>
+</body>
+</html>

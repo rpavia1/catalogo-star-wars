@@ -1,0 +1,13 @@
+{
+  "data_root": "G:\\Mi unidad\\Star Wars",
+  "index_filename": "--- ÍNDICE.xlsx",
+  "index_sheet": "ÍNDICE",
+  "canon_dir": "Canon",
+  "eras": [
+    "I) The High Republic",
+    "II) Fall of the Republic",
+    "III) Imperial Era",
+    "IV) New Republic Era"
+  ],
+  "github_repo": "rpavia1/catalogo-star-wars"
+}
