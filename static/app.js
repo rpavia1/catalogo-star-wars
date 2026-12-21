@@ -1508,7 +1508,9 @@
       if (!res.ok) throw new Error(data.detail || "No se pudieron guardar los metadatos");
 
       state.stagedCoverBase64 = null;
-      elEditCoverUrlInput.value = "";
+      if (!data.cover_error) {
+        elEditCoverUrlInput.value = "";
+      }
       elEditCoverFileInput.value = "";
       state.editingItem.author = data.author;
       state.editingItem.wookieepedia_url = data.wookieepedia_url;
@@ -1520,12 +1522,16 @@
       updateEditCoverDisplay(state.editingItem.cover_url, false);
       updateEditWikiUrlLink();
 
-      showToast(
-        data.cover_saved
-          ? "Portada guardada en Drive (Portadas\\) y metadatos actualizados."
-          : "Autor y enlace guardados en SQLite.",
-        "success"
-      );
+      if (data.cover_error) {
+        showToast(data.warning || data.cover_error, "error");
+      } else {
+        showToast(
+          data.cover_saved
+            ? "Portada guardada en Drive (Portadas\\) y metadatos actualizados."
+            : "Autor y enlace guardados en SQLite.",
+          "success"
+        );
+      }
       await Promise.all([loadMeta(), loadItems(), loadConfig()]);
     } catch (err) {
       showToast(err.message, "error");
@@ -1686,7 +1692,13 @@
       updateEditWikiUrlLink();
       updateEditCoverDisplay(state.editingItem.cover_url, false);
 
-      showToast("Datos aplicados y portada guardada en <data_root>\\Portadas\\.", "success");
+      if (data.cover_error) {
+        showToast(data.warning || data.cover_error, "error");
+      } else if (data.cover_saved) {
+        showToast("Datos aplicados y portada guardada en <data_root>\\Portadas\\.", "success");
+      } else {
+        showToast("Autor y URL de Wookieepedia aplicados en SQLite.", "success");
+      }
       await Promise.all([loadMeta(), loadItems(), loadConfig()]);
     } catch (err) {
       showToast(err.message, "error");
@@ -2478,14 +2490,16 @@
       } else if (job.kind === "enrich_batch") {
         lines.push(r.message || "Enriquecimiento finalizado.");
         lines.push(
-          `Procesados: ${formatNumber(r.processed || 0)} / ${formatNumber(r.total || 0)} · Portadas: ${formatNumber(
+          `Procesados: ${formatNumber(r.processed || 0)} / ${formatNumber(r.total || 0)} · Portadas guardadas: ${formatNumber(
             r.covers_downloaded || 0
-          )} · Autores: ${formatNumber(r.authors_updated || 0)} · URLs: ${formatNumber(r.urls_updated || 0)}`
+          )} · Autores guardados: ${formatNumber(r.authors_updated || 0)} · URLs guardadas: ${formatNumber(
+            r.urls_updated || 0
+          )}`
         );
         lines.push(
-          `Sin coincidencia: ${formatNumber(r.not_found || 0)} · Omitidos: ${formatNumber(
-            r.skipped || 0
-          )} · Errores: ${formatNumber(r.errors_count || 0)}`
+          `Portadas fallidas: ${formatNumber(r.covers_failed || 0)} · Sin coincidencia: ${formatNumber(
+            r.not_found || 0
+          )} · Omitidos: ${formatNumber(r.skipped || 0)} · Errores: ${formatNumber(r.errors_count || 0)}`
         );
         if (r.backup_path) lines.push(`Copia JSON guardada: ${r.backup_path}`);
       } else if (job.kind === "timeline_sync") {
@@ -2580,6 +2594,40 @@
         resultHtml += `<div class="gh-result-link-row">Web / PWA en tablet: <a class="gh-pages-link" href="${escapeHtml(
           r.pages_url
         )}" target="_blank" rel="noopener noreferrer">${escapeHtml(r.pages_url)} ↗</a></div>`;
+      }
+      if (job.kind === "enrich_batch" && Array.isArray(r.cover_errors) && r.cover_errors.length > 0) {
+        const failRows = r.cover_errors
+          .slice(0, 20)
+          .map(
+            (ce) =>
+              `<li><code>[${escapeHtml(ce.order_code || "XXXX")}]</code> ${escapeHtml(
+                ce.title || ""
+              )} — ${escapeHtml(ce.reason || ce.detail || "Error de portada")}</li>`
+          )
+          .join("");
+        const extraCoverFails =
+          (r.covers_failed || r.cover_errors.length) > 20
+            ? `<div class="drive-pending-more">… y ${formatNumber(
+                (r.covers_failed || r.cover_errors.length) - 20
+              )} portada(s) fallida(s) más.</div>`
+            : "";
+        resultHtml += `<div class="drive-pending-block"><div class="drive-pending-title">Portadas fallidas (${formatNumber(
+          r.covers_failed || r.cover_errors.length
+        )}):</div><ul class="drive-pending-list">${failRows}</ul>${extraCoverFails}</div>`;
+      }
+      if (job.kind === "enrich_batch" && Array.isArray(r.errors) && r.errors.length > 0) {
+        const errRows = r.errors
+          .slice(0, 15)
+          .map(
+            (er) =>
+              `<li><code>[${escapeHtml(er.order_code || "XXXX")}]</code> ${escapeHtml(
+                er.title || ""
+              )} — ${escapeHtml(er.error || "Error")}</li>`
+          )
+          .join("");
+        resultHtml += `<div class="drive-pending-block"><div class="drive-pending-title">Errores (${formatNumber(
+          r.errors_count || r.errors.length
+        )}):</div><ul class="drive-pending-list">${errRows}</ul></div>`;
       }
       if (job.kind === "drive_sync_ids" && Array.isArray(r.pending_items) && r.pending_items.length > 0) {
         const sampleRows = r.pending_items

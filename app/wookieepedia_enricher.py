@@ -14,6 +14,8 @@ import base64
 import gzip
 import json
 import re
+import shutil
+import subprocess
 import threading
 import time
 import urllib.error
@@ -37,6 +39,15 @@ USER_AGENT = (
     "StarWarsCanonCatalog/1.0 (local personal catalog; "
     "https://starwars.fandom.com/api.php)"
 )
+BROWSER_USER_AGENT = (
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+    "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+)
+BROWSER_IMAGE_HEADERS = {
+    "User-Agent": BROWSER_USER_AGENT,
+    "Accept": "image/avif,image/webp,image/apng,image/*,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,es;q=0.8",
+}
 
 MAX_IMAGE_BYTES = 15 * 1024 * 1024  # 15 MB safety limit
 TARGET_COVER_WIDTH = 600
@@ -71,9 +82,16 @@ _SKIP_IMAGE_TOKENS = (
 class EnricherError(Exception):
     """Domain error raised by Wookieepedia enrichment or cover management."""
 
-    def __init__(self, message: str, status_code: int = 400) -> None:
+    def __init__(
+        self,
+        message: str,
+        status_code: int = 400,
+        *,
+        http_status: int | None = None,
+    ) -> None:
         super().__init__(message)
         self.status_code = status_code
+        self.http_status = http_status
 
 
 def _now_utc_iso() -> str:
@@ -317,7 +335,9 @@ def _http_get_bytes(
                 time.sleep(1.5 * (attempt + 1))
                 continue
             raise EnricherError(
-                f"Error HTTP {exc.code} al consultar Wookieepedia/imagen remota.", 502
+                f"Error HTTP {exc.code} al consultar Wookieepedia/imagen remota.",
+                502,
+                http_status=exc.code,
             ) from exc
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_exc = exc
@@ -357,37 +377,209 @@ def _api_request(
     return data
 
 
+def _image_referer_for_url(url: str) -> str | None:
+    """Return the appropriate Referer header for an image URL."""
+    if _is_fandom_image_url(url):
+        return f"{WOOKIEEPEDIA_BASE}/"
+    try:
+        parsed = urllib.parse.urlparse(url)
+    except ValueError:
+        return None
+    if parsed.scheme in ("http", "https") and parsed.netloc:
+        return f"{parsed.scheme}://{parsed.netloc}/"
+    return None
+
+
+def _find_windows_curl() -> str | None:
+    found = shutil.which("curl.exe")
+    if found:
+        return found
+    sys_curl = Path(r"C:\Windows\System32\curl.exe")
+    if sys_curl.exists():
+        return str(sys_curl)
+    return None
+
+
+def _curl_get_image_bytes(
+    url: str,
+    *,
+    referer: str | None = None,
+    timeout: float = 20.0,
+    max_bytes: int = MAX_IMAGE_BYTES,
+) -> bytes:
+    """Fallback image download using native Windows `curl.exe` (Schannel TLS)."""
+    curl_exe = _find_windows_curl()
+    if not curl_exe:
+        raise EnricherError("No se encontró curl.exe en Windows para el reintento.", 502)
+
+    marker = b"\n__SW_HTTP_CODE__:"
+    cmd = [
+        curl_exe,
+        "-sS",
+        "-L",
+        "--max-time",
+        str(max(5, int(timeout))),
+        "--max-filesize",
+        str(max_bytes),
+        "-A",
+        BROWSER_USER_AGENT,
+        "-H",
+        f"Accept: {BROWSER_IMAGE_HEADERS['Accept']}",
+        "-H",
+        f"Accept-Language: {BROWSER_IMAGE_HEADERS['Accept-Language']}",
+    ]
+    if referer:
+        cmd.extend(["-H", f"Referer: {referer}"])
+    cmd.extend(["-w", "\n__SW_HTTP_CODE__:%{http_code}", "--", url])
+
+    creationflags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        proc = subprocess.run(
+            cmd,
+            capture_output=True,
+            timeout=timeout + 5.0,
+            creationflags=creationflags,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise EnricherError(
+            "Tiempo de espera agotado (timeout) al descargar la imagen remota.", 502
+        ) from exc
+    except OSError as exc:
+        raise EnricherError(f"No se pudo ejecutar curl.exe: {exc}", 502) from exc
+
+    stdout = proc.stdout or b""
+    idx = stdout.rfind(marker)
+    if idx != -1:
+        body = stdout[:idx]
+        code_raw = stdout[idx + len(marker) :].decode("ascii", errors="ignore").strip()
+        http_code = int(code_raw) if code_raw.isdigit() else 0
+    else:
+        body = stdout
+        http_code = 0
+
+    if len(body) > max_bytes or proc.returncode == 63:
+        raise EnricherError(
+            f"La imagen remota supera el límite máximo permitido ({max_bytes // (1024 * 1024)} MB).",
+            400,
+        )
+
+    if http_code == 403:
+        raise EnricherError(
+            "Error HTTP 403 al descargar la imagen remota.",
+            502,
+            http_status=403,
+        )
+
+    if proc.returncode != 0 or not (200 <= http_code < 300):
+        if http_code >= 400:
+            raise EnricherError(
+                f"Error HTTP {http_code} al descargar la imagen remota.",
+                502,
+                http_status=http_code,
+            )
+        err_msg = (proc.stderr or b"").decode("utf-8", errors="replace").strip()
+        detail = err_msg.splitlines()[0] if err_msg else f"código {proc.returncode}"
+        raise EnricherError(
+            f"No se pudo descargar la imagen remota con curl.exe ({detail}).", 502
+        )
+
+    if detect_image_format(body) is None:
+        raise EnricherError(
+            "La URL descargada no devolvió una imagen válida (JPG/PNG/WebP/GIF).", 400
+        )
+    return body
+
+
+def _download_image_candidate(url: str, *, timeout: float) -> bytes:
+    """Download a single candidate URL: urllib (+Referer) -> urllib (no Referer) -> curl.exe."""
+    referer = _image_referer_for_url(url)
+    headers_with_ref = dict(BROWSER_IMAGE_HEADERS)
+    if referer:
+        headers_with_ref["Referer"] = referer
+
+    last_err: EnricherError | None = None
+
+    # 1. urllib with browser headers + Referer
+    try:
+        raw, _ = _http_get_bytes(url, headers=headers_with_ref, timeout=timeout, max_retries=1)
+        if detect_image_format(raw) is not None:
+            return raw
+        last_err = EnricherError(
+            "La URL descargada no devolvió una imagen válida (JPG/PNG/WebP/GIF).", 400
+        )
+    except EnricherError as exc:
+        last_err = exc
+
+    if last_err is not None and last_err.http_status == 403:
+        # 2. Retry urllib without Referer
+        if referer:
+            try:
+                raw, _ = _http_get_bytes(
+                    url,
+                    headers=dict(BROWSER_IMAGE_HEADERS),
+                    timeout=timeout,
+                    max_retries=0,
+                )
+                if detect_image_format(raw) is not None:
+                    return raw
+                last_err = EnricherError(
+                    "La URL descargada no devolvió una imagen válida (JPG/PNG/WebP/GIF).", 400
+                )
+            except EnricherError as exc:
+                last_err = exc
+
+        # 3. If still 403, fallback to native Windows curl.exe (Schannel TLS)
+        if last_err is not None and last_err.http_status == 403:
+            try:
+                return _curl_get_image_bytes(
+                    url, referer=referer, timeout=timeout, max_bytes=MAX_IMAGE_BYTES
+                )
+            except EnricherError as exc:
+                last_err = exc
+                if exc.http_status == 403 and referer:
+                    try:
+                        return _curl_get_image_bytes(
+                            url, referer=None, timeout=timeout, max_bytes=MAX_IMAGE_BYTES
+                        )
+                    except EnricherError as exc2:
+                        last_err = exc2
+
+    assert last_err is not None
+    raise last_err
+
+
 def download_remote_image(image_url: str, *, timeout: float = 20.0) -> bytes:
     """Download an image from a remote URL (Fandom or user-provided) and verify magic bytes."""
     cleaned_url = image_url.strip()
     if not (cleaned_url.startswith("http://") or cleaned_url.startswith("https://")):
         raise EnricherError("La URL de la imagen debe empezar por http:// o https://.", 400)
 
-    candidates = [cleaned_url]
+    candidates: list[str] = []
     if _is_fandom_image_url(cleaned_url):
         optimized = _optimize_fandom_image_url(cleaned_url, width=TARGET_COVER_WIDTH)
-        if optimized != cleaned_url:
-            candidates = [optimized, cleaned_url]
+        unscaled = _FANDOM_SCALE_RE.sub(r"\1", cleaned_url, count=1)
+        for cand in (optimized, cleaned_url, unscaled):
+            if cand and cand not in candidates:
+                candidates.append(cand)
+    else:
+        candidates.append(cleaned_url)
 
-    headers = {
-        "Accept": "image/webp,image/png,image/jpeg,image/*;q=0.8,*/*;q=0.5",
-        "Referer": f"{WOOKIEEPEDIA_BASE}/",
-    }
-
-    last_err: Exception | None = None
+    last_err: EnricherError | None = None
     for url in candidates:
         try:
-            raw, _ = _http_get_bytes(url, headers=headers, timeout=timeout)
-            if detect_image_format(raw) is not None:
-                return raw
-            last_err = EnricherError(
-                "La URL descargada no devolvió una imagen válida (JPG/PNG/WebP).", 400
-            )
+            return _download_image_candidate(url, timeout=timeout)
         except EnricherError as exc:
             last_err = exc
             continue
 
     if last_err is not None:
+        if last_err.http_status == 403:
+            raise EnricherError(
+                "El servidor remoto bloquea descargas automáticas de imágenes (HTTP 403). "
+                "Usa Copiar imagen → Ctrl+V en el modal o sube un archivo local.",
+                502,
+                http_status=403,
+            ) from last_err
         raise last_err
     raise EnricherError("No se pudo descargar la imagen de portada.", 502)
 
@@ -1282,6 +1474,38 @@ def preview_wookieepedia_for_item(
     }
 
 
+def _format_cover_failure_note(
+    *,
+    author_saved: bool,
+    url_saved: bool,
+    cover_error: str,
+    http_status: int | None = None,
+) -> str:
+    """Build a concise human-readable note combining saved metadata and cover failure reason."""
+    if author_saved and url_saved:
+        saved_prefix = "Autor y URL guardados"
+    elif author_saved:
+        saved_prefix = "Autor guardado"
+    elif url_saved:
+        saved_prefix = "URL guardada"
+    else:
+        saved_prefix = ""
+
+    err_low = (cover_error or "").lower()
+    if http_status == 403 or "403" in err_low:
+        cover_reason = "portada bloqueada por HTTP 403"
+    elif http_status is not None:
+        cover_reason = f"portada fallida por HTTP {http_status}"
+    elif "timeout" in err_low or "timed out" in err_low or "tiempo de espera" in err_low:
+        cover_reason = "portada fallida por timeout"
+    else:
+        cover_reason = f"portada no descargada ({cover_error})"
+
+    if saved_prefix:
+        return f"{saved_prefix}; {cover_reason}"
+    return cover_reason[0].upper() + cover_reason[1:]
+
+
 def apply_item_metadata_and_cover(
     config: AppConfig,
     item_id: int,
@@ -1294,8 +1518,13 @@ def apply_item_metadata_and_cover(
     cover_base64: str | None = None,
     remove_cover: bool = False,
     create_backup: bool = True,
+    allow_partial_cover_error: bool = False,
 ) -> dict[str, Any]:
-    """Persist author, English Wookieepedia URL and/or cover image into Drive (`Portadas\\`) + SQLite."""
+    """Persist author, English Wookieepedia URL and/or cover image into Drive (`Portadas\\`) + SQLite.
+
+    If remote cover download fails while author and/or URL are being updated, those metadata
+    fields are still persisted to SQLite and the cover error is returned in the response payload.
+    """
     with get_connection(config.db_path) as conn:
         row = conn.execute("SELECT * FROM catalog_items WHERE id = ?", (item_id,)).fetchone()
     if row is None:
@@ -1307,6 +1536,8 @@ def apply_item_metadata_and_cover(
     new_cover_path = item.get("cover_path")
     cover_saved = False
     cover_removed = False
+    cover_error: str | None = None
+    cover_http_status: int | None = None
 
     if update_author:
         cleaned_author = clean_text(author) if author is not None else ""
@@ -1323,6 +1554,9 @@ def apply_item_metadata_and_cover(
         else:
             new_url = None
 
+    author_changed = update_author and (new_author != item.get("author"))
+    url_changed = update_url and (new_url != item.get("wookieepedia_url"))
+
     if remove_cover:
         cover_removed = delete_cover_file(config, item.get("cover_path"))
         new_cover_path = None
@@ -1337,48 +1571,78 @@ def apply_item_metadata_and_cover(
         )
         cover_saved = True
     elif cover_image_url and cover_image_url.strip():
-        img_bytes = download_remote_image(cover_image_url)
-        new_cover_path, _ = save_cover_bytes(
-            config,
-            item_id=item_id,
-            order_code=item.get("order_code"),
-            image_bytes=img_bytes,
-            old_cover_path=item.get("cover_path"),
-        )
-        cover_saved = True
-
-    now = _now_utc_iso()
-    with get_connection(config.db_path) as conn:
-        conn.execute(
-            """
-            UPDATE catalog_items
-            SET author = ?,
-                wookieepedia_url = ?,
-                cover_path = ?,
-                updated_at = ?
-            WHERE id = ?
-            """,
-            (new_author, new_url, new_cover_path, now, item_id),
-        )
-        conn.commit()
-
-    backup_path: str | None = None
-    if create_backup:
         try:
-            bp = create_json_backup(config, reason=f"enrich:{item_id}")
-            backup_path = str(bp) if bp else None
-        except OSError:
-            backup_path = None
+            img_bytes = download_remote_image(cover_image_url)
+            new_cover_path, _ = save_cover_bytes(
+                config,
+                item_id=item_id,
+                order_code=item.get("order_code"),
+                image_bytes=img_bytes,
+                old_cover_path=item.get("cover_path"),
+            )
+            cover_saved = True
+        except EnricherError as exc:
+            cover_error = str(exc)
+            cover_http_status = exc.http_status
+            if not (author_changed or url_changed or allow_partial_cover_error):
+                raise
+
+    did_db_write = author_changed or url_changed or cover_saved or cover_removed or (
+        not cover_error and (update_author or update_url or remove_cover)
+    )
+    now = item.get("updated_at") or _now_utc_iso()
+    backup_path: str | None = None
+
+    if did_db_write:
+        now = _now_utc_iso()
+        with get_connection(config.db_path) as conn:
+            conn.execute(
+                """
+                UPDATE catalog_items
+                SET author = ?,
+                    wookieepedia_url = ?,
+                    cover_path = ?,
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (new_author, new_url, new_cover_path, now, item_id),
+            )
+            conn.commit()
+
+        if create_backup:
+            try:
+                bp = create_json_backup(config, reason=f"enrich:{item_id}")
+                backup_path = str(bp) if bp else None
+            except OSError:
+                backup_path = None
+
+    partial = bool(cover_error and (author_changed or url_changed))
+    warning = (
+        _format_cover_failure_note(
+            author_saved=author_changed,
+            url_saved=url_changed,
+            cover_error=cover_error,
+            http_status=cover_http_status,
+        )
+        if cover_error
+        else None
+    )
 
     return {
-        "ok": True,
+        "ok": True if (not cover_error or partial) else False,
+        "partial": partial,
         "id": item_id,
         "author": new_author,
         "wookieepedia_url": new_url,
         "cover_path": new_cover_path,
         "has_cover": bool(new_cover_path),
+        "author_saved": author_changed,
+        "url_saved": url_changed,
         "cover_saved": cover_saved,
         "cover_removed": cover_removed,
+        "cover_error": cover_error,
+        "cover_http_status": cover_http_status,
+        "warning": warning,
         "updated_at": now,
         "backup_path": backup_path,
     }
@@ -1446,17 +1710,33 @@ def _enrich_item_auto(
         update_url=do_url,
         cover_image_url=details["cover_image_url"] if do_cover else None,
         create_backup=False,  # Consolidated backup at batch end
+        allow_partial_cover_error=True,
     )
 
+    author_updated = bool(res.get("author_saved"))
+    url_updated = bool(res.get("url_saved"))
+    cover_updated = bool(res.get("cover_saved"))
+    cover_error = res.get("cover_error")
+
+    if author_updated or url_updated or cover_updated:
+        status = "enriched"
+    elif cover_error:
+        status = "cover_failed"
+    else:
+        status = "no_new_data"
+
     return {
-        "status": "enriched",
+        "status": status,
         "page_title": details["page_title"],
         "page_url": details["page_url"],
-        "author_updated": do_author,
-        "cover_updated": res["cover_saved"],
-        "url_updated": do_url,
+        "author_updated": author_updated,
+        "cover_updated": cover_updated,
+        "url_updated": url_updated,
         "author": res["author"],
         "cover_path": res["cover_path"],
+        "cover_error": cover_error,
+        "cover_http_status": res.get("cover_http_status"),
+        "cover_warning": res.get("warning"),
     }
 
 
@@ -1577,12 +1857,14 @@ def execute_batch_enrichment(
             "processed": 0,
             "enriched": 0,
             "covers_downloaded": 0,
+            "covers_failed": 0,
             "authors_updated": 0,
             "urls_updated": 0,
             "skipped": 0,
             "not_found": 0,
             "errors_count": 0,
             "errors": [],
+            "cover_errors": [],
             "backup_path": None,
         }
 
@@ -1605,11 +1887,13 @@ def execute_batch_enrichment(
     processed = 0
     enriched = 0
     covers_downloaded = 0
+    covers_failed = 0
     authors_updated = 0
     urls_updated = 0
     skipped = 0
     not_found = 0
     errors: list[dict[str, Any]] = []
+    cover_errors: list[dict[str, Any]] = []
     samples: list[dict[str, Any]] = []
     cancelled = False
 
@@ -1650,6 +1934,20 @@ def execute_batch_enrichment(
                     authors_updated += 1
                 if outcome.get("url_updated"):
                     urls_updated += 1
+                if outcome.get("cover_error"):
+                    covers_failed += 1
+                    cover_errors.append(
+                        {
+                            "id": item["id"],
+                            "order_code": order_code,
+                            "title": title,
+                            "reason": outcome.get("cover_warning") or outcome["cover_error"],
+                            "detail": outcome["cover_error"],
+                            "http_status": outcome.get("cover_http_status"),
+                            "author_updated": bool(outcome.get("author_updated")),
+                            "url_updated": bool(outcome.get("url_updated")),
+                        }
+                    )
                 if len(samples) < 15:
                     samples.append(
                         {
@@ -1658,9 +1956,24 @@ def execute_batch_enrichment(
                             "title": title,
                             "author": outcome.get("author"),
                             "cover_updated": outcome.get("cover_updated", False),
+                            "cover_warning": outcome.get("cover_warning"),
                             "page_url": outcome.get("page_url"),
                         }
                     )
+            elif st == "cover_failed":
+                covers_failed += 1
+                cover_errors.append(
+                    {
+                        "id": item["id"],
+                        "order_code": order_code,
+                        "title": title,
+                        "reason": outcome.get("cover_warning") or outcome.get("cover_error") or "Error al descargar portada",
+                        "detail": outcome.get("cover_error"),
+                        "http_status": outcome.get("cover_http_status"),
+                        "author_updated": False,
+                        "url_updated": False,
+                    }
+                )
             elif st == "skipped":
                 skipped += 1
             else:
@@ -1677,10 +1990,11 @@ def execute_batch_enrichment(
             )
 
         if progress_cb:
+            cover_fail_part = f" · Portadas fallidas: {covers_failed}" if covers_failed else ""
             progress_cb(
                 idx,
                 total,
-                f"Procesados {idx}/{total} · Portadas: {covers_downloaded} · Autores: {authors_updated} · Sin coincidencia: {not_found}",
+                f"Procesados {idx}/{total} · Portadas: {covers_downloaded}{cover_fail_part} · Autores: {authors_updated} · URLs: {urls_updated} · Sin coincidencia: {not_found}",
             )
 
         if idx < total:
@@ -1695,23 +2009,26 @@ def execute_batch_enrichment(
             backup_path = None
 
     summary_prefix = "Lote cancelado por el usuario." if cancelled else "Enriquecimiento completado."
+    cover_fail_summary = f", portadas fallidas: {covers_failed}" if covers_failed else ""
     return {
-        "ok": len(errors) == 0,
+        "ok": len(errors) == 0 and covers_failed == 0,
         "cancelled": cancelled,
         "message": (
             f"{summary_prefix} Enriquecidos: {enriched}/{processed} "
-            f"(portadas: {covers_downloaded}, autores: {authors_updated}, URLs: {urls_updated})."
+            f"(portadas: {covers_downloaded}, autores: {authors_updated}, URLs: {urls_updated}{cover_fail_summary})."
         ),
         "total": total,
         "processed": processed,
         "enriched": enriched,
         "covers_downloaded": covers_downloaded,
+        "covers_failed": covers_failed,
         "authors_updated": authors_updated,
         "urls_updated": urls_updated,
         "skipped": skipped,
         "not_found": not_found,
         "errors_count": len(errors),
         "errors": errors[:25],
+        "cover_errors": cover_errors[:25],
         "samples": samples,
         "backup_path": backup_path,
     }
